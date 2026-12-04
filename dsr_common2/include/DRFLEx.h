@@ -144,6 +144,7 @@ namespace DRAFramework
         DRFL_API bool _connect_rt_control(LPROBOTCONTROL pCtrl, const char* lpszIpAddr = "192.168.137.100", unsigned int usPort = 12347);
         DRFL_API bool _disconnect_rt_control(LPROBOTCONTROL pCtrl);
         DRFL_API bool _set_rt_thread_priority(LPROBOTCONTROL pCtrl, int nPolicy, int nPriority);
+        DRFL_API bool _multi_jog_h2r(LPROBOTCONTROL pCtrl, float fTargetPos[NUM_TASK], MOVE_REFERENCE eMoveReference, float fVelocity);
 
         ////////////////////////////////////////////////////////////////////////////
         // RT Control                                                             //
@@ -809,7 +810,6 @@ namespace DRAFramework
         DRFL_API bool _get_input_register_int(LPROBOTCONTROL ctrl, unsigned short address, int* out_val, int timeout_ms);
         DRFL_API bool _get_input_register_float(LPROBOTCONTROL ctrl, unsigned short address, float* out_val, int timeout_ms);
 
-        // _ikin_add_iter_threshold with the reference-pose option; a separate name because these exports are extern "C".
         DRFL_API LPINVERSE_KINEMATIC_RESPONSE _ikin_add_iter_threshold_ex(LPROBOTCONTROL pCtrl, float fSourcePos[NUM_TASK], unsigned char iSolutionSpace, COORDINATE_SYSTEM eTargetRef, float fIterThreshold[2], unsigned char iRefPosOpt);
 #ifdef __cplusplus
     };
@@ -1192,13 +1192,13 @@ namespace DRAFramework
         bool MoveSpiralAsync(TASK_AXIS eTaskAxis, float fRevolution, float fMaximuRadius, float fMaximumLength, float fTargetVel[2], float fTargetAcc[2], float fTargetTime = 0.f, MOVE_REFERENCE eMoveReference = MOVE_REFERENCE_TOOL) { return _MoveSpiralAsync(_rbtCtrl, eTaskAxis, fRevolution, fMaximuRadius, fMaximumLength, fTargetVel, fTargetAcc, fTargetTime, eMoveReference); };
         
         // motion control: move periodic motion
-        bool move_periodic(float fAmplitude[NUM_TASK], float fPeriodic[NUM_TASK], float fAccelTime, unsigned int nRepeat, MOVE_REFERENCE eMoveReference = MOVE_REFERENCE_TOOL) { return _move_periodic(_rbtCtrl, fAmplitude, fPeriodic, fAccelTime, nRepeat, eMoveReference); };
+        bool move_periodic(float fAmplitude[NUM_TASK], float fPeriodic[NUM_TASK], float fAccelTime, unsigned int nRepeat, MOVE_REFERENCE eMoveReference = MOVE_REFERENCE_TOOL) { if (nRepeat == 0 || nRepeat > 255) return false; return _move_periodic(_rbtCtrl, fAmplitude, fPeriodic, fAccelTime, (unsigned char)nRepeat, eMoveReference); };
         DRFL_DEPRECATED("Deprecated: Use move_periodic() instead.")
-        bool MovePeriodic(float fAmplitude[NUM_TASK], float fPeriodic[NUM_TASK], float fAccelTime, unsigned int nRepeat, MOVE_REFERENCE eMoveReference = MOVE_REFERENCE_TOOL) { return _MovePeriodic(_rbtCtrl, fAmplitude, fPeriodic, fAccelTime, nRepeat, eMoveReference); };
+        bool MovePeriodic(float fAmplitude[NUM_TASK], float fPeriodic[NUM_TASK], float fAccelTime, unsigned int nRepeat, MOVE_REFERENCE eMoveReference = MOVE_REFERENCE_TOOL) { if (nRepeat == 0 || nRepeat > 255) return false; return _MovePeriodic(_rbtCtrl, fAmplitude, fPeriodic, fAccelTime, (unsigned char)nRepeat, eMoveReference); };
         
-        bool amove_periodic(float fAmplitude[NUM_TASK], float fPeriodic[NUM_TASK], float fAccelTime, unsigned int nRepeat, MOVE_REFERENCE eMoveReference = MOVE_REFERENCE_TOOL) { return _amove_periodic(_rbtCtrl, fAmplitude, fPeriodic, fAccelTime, nRepeat, eMoveReference); };
+        bool amove_periodic(float fAmplitude[NUM_TASK], float fPeriodic[NUM_TASK], float fAccelTime, unsigned int nRepeat, MOVE_REFERENCE eMoveReference = MOVE_REFERENCE_TOOL) { if (nRepeat == 0 || nRepeat > 255) return false; return _amove_periodic(_rbtCtrl, fAmplitude, fPeriodic, fAccelTime, (unsigned char)nRepeat, eMoveReference); };
 		DRFL_DEPRECATED("Deprecated: Use amove_periodic() instead.")
-        bool MovePeriodicAsync(float fAmplitude[NUM_TASK], float fPeriodic[NUM_TASK], float fAccelTime, unsigned int nRepeat, MOVE_REFERENCE eMoveReference = MOVE_REFERENCE_TOOL) { return _MovePeriodicAsync(_rbtCtrl, fAmplitude, fPeriodic, fAccelTime, nRepeat, eMoveReference); };
+        bool MovePeriodicAsync(float fAmplitude[NUM_TASK], float fPeriodic[NUM_TASK], float fAccelTime, unsigned int nRepeat, MOVE_REFERENCE eMoveReference = MOVE_REFERENCE_TOOL) { if (nRepeat == 0 || nRepeat > 255) return false; return _MovePeriodicAsync(_rbtCtrl, fAmplitude, fPeriodic, fAccelTime, (unsigned char)nRepeat, eMoveReference); };
 
         // safe motion
         bool Safe_MoveJ(float fTargetPos[NUM_JOINT], float fTargetVel, float fTargetAcc, float fTargetTime = 0.f, MOVE_MODE eMoveMode = MOVE_MODE_ABSOLUTE, float fBlendingRadius = 0.f, BLENDING_SPEED_TYPE eBlendingType = BLENDING_SPEED_TYPE_DUPLICATE) { return _Safe_MoveJ(_rbtCtrl, fTargetPos, fTargetVel, fTargetAcc, fTargetTime, eMoveMode, fBlendingRadius, eBlendingType); };
@@ -1537,9 +1537,9 @@ namespace DRAFramework
         void set_welding_cockpit_setting_time_setting(int time) { return _set_welding_cockpit_setting_time_setting(_rbtCtrl, time); };
 #endif
 
-        // Scheduling of the threads that receive RT data and run RT callbacks, from the next connect_rt_control(); false while RT is connected; nPolicy -1 restores the default.
-        // Linux: SCHED_FIFO/SCHED_RR with priority, or SCHED_OTHER with 0. Windows: nPolicy 0 and a THREAD_PRIORITY_* level.
         bool set_rt_thread_priority(int nPolicy, int nPriority) { return _set_rt_thread_priority(_rbtCtrlUDP, nPolicy, nPriority); };
+
+        bool multi_jog_h2r(float fTargetPos[NUM_TASK], MOVE_REFERENCE eMoveReference, float fVelocity) { return _multi_jog_h2r(_rbtCtrl, fTargetPos, eMoveReference, fVelocity); };
 
 protected:
         LPROBOTCONTROL _rbtCtrlUDP;

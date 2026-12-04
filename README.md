@@ -10,6 +10,9 @@
     
 This package provides the function to control all models of Doosan robots in the ROS2(Lyrical) environment.
 
+> [!WARNING]
+> The Lyrical version is not a stable release yet. ros2_control for Lyrical is still released from its development branch, and its interfaces can change between updates. This version was tested with ros2_control 6.10.1 and 6.12.0. If you find a problem, please open an [issue](https://github.com/DoosanRobotics/doosan-robot2/issues).
+
 
 ## Installation
 

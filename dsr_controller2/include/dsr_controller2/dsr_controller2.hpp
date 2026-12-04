@@ -231,6 +231,7 @@
 #include "dsr_msgs2/action/jog_h2r.hpp"
 #include "dsr_msgs2/action/movej_h2r.hpp"
 #include "dsr_msgs2/action/movel_h2r.hpp"
+#include "dsr_msgs2/action/multi_jog_h2r.hpp"
 #include "unique_identifier_msgs/msg/uuid.hpp"
 #include "dsr_controller2/h2r_keepalive.hpp"
 
@@ -774,6 +775,7 @@ protected:
   rclcpp_action::Server<dsr_msgs2::action::JogH2r>::SharedPtr               m_nh_srv_jog_h2r;
   rclcpp_action::Server<dsr_msgs2::action::MovejH2r>::SharedPtr             m_nh_srv_movej_h2r;
   rclcpp_action::Server<dsr_msgs2::action::MovelH2r>::SharedPtr             m_nh_srv_movel_h2r;
+  rclcpp_action::Server<dsr_msgs2::action::MultiJogH2r>::SharedPtr          m_nh_srv_multi_jog_h2r;
 
   // Holds the single active H2R goal; its thread refreshes the controller's deadman only while the client keeps publishing the goal id on motion/h2r_keepalive.
   rclcpp::CallbackGroup::SharedPtr                                          h2r_keepalive_cb_group_;
