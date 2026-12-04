@@ -24,6 +24,7 @@ setup(
                 'single_robot_simple = dsr_example.simple.single_robot_simple:main',
                 'slope_demo = dsr_example.demo.slope_demo:main',
                 'test_action_jog_h2r = dsr_example.simple.test_action_jog_h2r:main',
+                'test_action_multi_jog_h2r = dsr_example.simple.test_action_multi_jog_h2r:main',
                 'test_action_movej_h2r = dsr_example.simple.test_action_movej_h2r:main',
                 'test_action_movel_h2r = dsr_example.simple.test_action_movel_h2r:main',
         ],
