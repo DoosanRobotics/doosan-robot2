@@ -766,11 +766,11 @@ typedef struct _RT_OUTPUT_DATA_LIST
     float                       actual_joint_velocity[NUMBER_OF_JOINT];
     /* actual joint velocity from absolute encoder at link side [deg/s] */
     float                       actual_joint_velocity_abs[NUMBER_OF_JOINT];
-    /* actual robot tcp position w.r.t. base coordinates: (x, y, z, a, b, c), where (a, b, c) follows Euler ZYZ notation [mm, deg] */
-    float                       actual_tcp_position[NUM_TASK];
+    /* actual robot tcp position w.r.t. base coordinates: (x, y, z, a, b, c), where (a, b, c) are ZYX Euler angles (a = Rz, b = Ry, c = Rx) [mm, deg] */
+    float                       actual_tcp_position[NUMBER_OF_TASK];
     /* actual robot tcp velocity w.r.t. base coordinates [mm, deg/s] */
     float                       actual_tcp_velocity[NUMBER_OF_TASK];
-    /* actual robot flange position w.r.t. base coordinates: (x, y, z, a, b, c), where (a, b, c) follows Euler ZYZ notation [mm, deg] */
+    /* actual robot flange position w.r.t. base coordinates: (x, y, z, a, b, c), where (a, b, c) are ZYX Euler angles (a = Rz, b = Ry, c = Rx) [mm, deg] */
     float                       actual_flange_position[NUMBER_OF_TASK];
     /* robot flange velocity w.r.t. base coordinates [mm, deg/s] */
     float                       actual_flange_velocity[NUMBER_OF_TASK];
@@ -781,7 +781,7 @@ typedef struct _RT_OUTPUT_DATA_LIST
     /* calibrated joint torque sensor data [Nm] */
     float                       raw_joint_torque[NUMBER_OF_JOINT];
     /* calibrated force torque sensor data w.r.t. flange coordinates [N, Nm] */
-    float                       raw_force_torque[NUMBER_OF_JOINT];
+    float                       raw_force_torque[NUMBER_OF_TASK];
     /* estimated external joint torque [Nm] */
     float                       external_joint_torque[NUMBER_OF_JOINT];
     /* estimated tcp force w.r.t. base coordinates [N, Nm] */
@@ -794,7 +794,7 @@ typedef struct _RT_OUTPUT_DATA_LIST
     float                       target_joint_acceleration[NUMBER_OF_JOINT];
     /* target motor torque [Nm] */
     float                       target_motor_torque[NUMBER_OF_JOINT];
-    /* target tcp position w.r.t. base coordinates: (x, y, z, a, b, c), where (a, b, c) follows Euler ZYZ notation [mm, deg] */
+    /* target tcp position w.r.t. base coordinates: (x, y, z, a, b, c), where (a, b, c) are ZYX Euler angles (a = Rz, b = Ry, c = Rx) [mm, deg] */
     float                       target_tcp_position[NUMBER_OF_TASK];
     /* target tcp velocity w.r.t. base coordinates [mm, deg/s] */
     float                       target_tcp_velocity[NUMBER_OF_TASK];

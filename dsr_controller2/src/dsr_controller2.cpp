@@ -2605,7 +2605,7 @@ auto torque_rt_cb = [this](const std::shared_ptr<dsr_msgs2::msg::TorqueRtStream>
   // m_nh_srv_move_stop                  = get_node()->create_service<dsr_msgs2::srv::MoveStop>(svc_prefix_ + "motion/move_stop", move_stop_cb, rmw_qos_profile_services_default, cb_group_);
   
   rclcpp::QoS qos_profile(10); //`rmw_qos_profile_services_default` has been deprecated using qos(depth) instead
-  m_nh_srv_move_stop = get_node()->create_service<dsr_msgs2::srv::MoveStop>(svc_prefix_ + "motion/move_stop", move_stop_cb, qos_profile, cb_group_);  m_nh_srv_move_resume                = get_node()->create_service<dsr_msgs2::srv::MoveResume>(svc_prefix_ + "motion/move_resume", move_resume_cb);                  
+  m_nh_srv_move_stop = get_node()->create_service<dsr_msgs2::srv::MoveStop>(svc_prefix_ + "motion/move_stop", move_stop_cb, qos_profile, cb_group_);
   
   m_nh_srv_move_resume                = get_node()->create_service<dsr_msgs2::srv::MoveResume>(svc_prefix_ + "motion/move_resume", move_resume_cb);                  
   m_nh_srv_trans                      = get_node()->create_service<dsr_msgs2::srv::Trans>(svc_prefix_ + "motion/trans", trans_cb);                  
@@ -2743,6 +2743,8 @@ auto torque_rt_cb = [this](const std::shared_ptr<dsr_msgs2::msg::TorqueRtStream>
   using GoalHandleMovelH2r = rclcpp_action::ServerGoalHandle<MovelH2r>;
   using JogH2r = dsr_msgs2::action::JogH2r;
   using GoalHandleJogH2r = rclcpp_action::ServerGoalHandle<JogH2r>;
+  using MultiJogH2r = dsr_msgs2::action::MultiJogH2r;
+  using GoalHandleMultiJogH2r = rclcpp_action::ServerGoalHandle<MultiJogH2r>;
 
   h2r_keepalive_cb_group_ = get_node()->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   rclcpp::SubscriptionOptions h2r_keepalive_options;
@@ -2950,6 +2952,62 @@ auto torque_rt_cb = [this](const std::shared_ptr<dsr_msgs2::msg::TorqueRtStream>
       }}.detach();
   };
 
+  // MultiJogH2r action server callbacks
+  auto handle_goal_multi_jog_h2r = [this, accept_unless_h2r_busy](const rclcpp_action::GoalUUID & uuid, std::shared_ptr<const MultiJogH2r::Goal> goal) {
+      RCLCPP_INFO(get_node()->get_logger(), "Received goal request for MultiJogH2r");
+      (void)uuid;
+      const int reference = goal->move_reference;
+      const bool reference_ok = (reference >= MOVE_REFERENCE_BASE && reference <= MOVE_REFERENCE_WORLD) ||
+          (reference >= MOVE_REFERENCE_USER_MIN && reference <= MOVE_REFERENCE_USER_MAX);
+      if (!reference_ok) {
+          RCLCPP_WARN(get_node()->get_logger(), "MultiJogH2r: rejected, move_reference %d is out of range", reference);
+          return rclcpp_action::GoalResponse::REJECT;
+      }
+      const auto & axis = goal->jog_axis;
+      const bool translation_ok = std::all_of(axis.cbegin(), axis.cbegin() + 3, [](double v) { return std::isfinite(v) && std::abs(v) <= 1.0; });
+      const bool translation_set = std::any_of(axis.cbegin(), axis.cbegin() + 3, [](double v) { return v != 0.0; });
+      const bool rotation_zero = std::all_of(axis.cbegin() + 3, axis.cend(), [](double v) { return v == 0.0; });
+      if (!translation_ok || !translation_set || !rotation_zero) {
+          RCLCPP_WARN(get_node()->get_logger(), "MultiJogH2r: rejected, jog_axis must have Tx, Ty, Tz within -1.0 ~ +1.0, not all 0, and Rx, Ry, Rz equal to 0");
+          return rclcpp_action::GoalResponse::REJECT;
+      }
+      if (!std::isfinite(goal->speed) || goal->speed <= 0.0 || goal->speed > 100.0) {
+          RCLCPP_WARN(get_node()->get_logger(), "MultiJogH2r: rejected, speed must be within 0 ~ 100 %% and above 0; cancel the goal to stop.");
+          return rclcpp_action::GoalResponse::REJECT;
+      }
+      return accept_unless_h2r_busy("MultiJogH2r");
+  };
+
+  auto handle_cancel_multi_jog_h2r = [this](const std::shared_ptr<GoalHandleMultiJogH2r> goal_handle) {
+      RCLCPP_INFO(get_node()->get_logger(), "Received request to cancel MultiJogH2r goal");
+      (void)goal_handle;
+      return rclcpp_action::CancelResponse::ACCEPT;
+  };
+
+  auto handle_accepted_multi_jog_h2r = [this, claim_h2r_goal, execute_h2r_goal](const std::shared_ptr<GoalHandleMultiJogH2r> goal_handle) {
+      if (!claim_h2r_goal(goal_handle, std::make_shared<MultiJogH2r::Result>(), "MultiJogH2r")) return;
+      std::thread{ [this, goal_handle, execute_h2r_goal]() {
+          const auto goal = goal_handle->get_goal();
+          RCLCPP_INFO(get_node()->get_logger(), "Executing MultiJogH2r goal");
+
+          std::array<float, NUM_TASK> axis_f;
+          for (size_t i = 0; i < NUM_TASK; ++i) {
+            axis_f[i] = static_cast<float>(goal->jog_axis[i]);
+          }
+
+          // A jog has no target, so it runs until cancellation or keep-alive loss.
+          H2rGoalOps<MultiJogH2r> ops(goal_handle, Drfl, [this](MultiJogH2r::Feedback & feedback) {
+              LPROBOT_POSE cur_pos = Drfl->get_current_pose(ROBOT_SPACE_TASK);
+              if (cur_pos) {
+                  for (int j = 0; j < 6; ++j) feedback.pos[j] = cur_pos->_fPosition[j];
+              }
+              return false;
+          });
+          execute_h2r_goal(ops, goal_handle->get_goal_id(), "MultiJogH2r",
+                  [&] { return Drfl->multi_jog_h2r(axis_f.data(), (MOVE_REFERENCE)goal->move_reference, static_cast<float>(goal->speed)); });
+      }}.detach();
+  };
+
   // Create H2R action servers
   m_nh_srv_movej_h2r = rclcpp_action::create_server<MovejH2r>(
       get_node(),
@@ -2973,6 +3031,14 @@ auto torque_rt_cb = [this](const std::shared_ptr<dsr_msgs2::msg::TorqueRtStream>
       handle_goal_jog_h2r,
       handle_cancel_jog_h2r,
       handle_accepted_jog_h2r
+  );
+
+  m_nh_srv_multi_jog_h2r = rclcpp_action::create_server<MultiJogH2r>(
+      get_node(),
+      "motion/multi_jog_h2r",
+      handle_goal_multi_jog_h2r,
+      handle_cancel_multi_jog_h2r,
+      handle_accepted_multi_jog_h2r
   );
 
   g_stDrState = DR_STATE{}; // Using value-initialization instead of memset()

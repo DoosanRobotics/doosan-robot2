@@ -1,0 +1,10 @@
+# Goal
+float64[6] jog_axis    # direction of the task-space jog [Tx, Ty, Tz, Rx, Ry, Rz]: Tx, Ty, Tz each -1.0 ~ +1.0, not all 0; Rx, Ry, Rz must be 0
+int16 move_reference   # 0 : MOVE_REFERENCE_BASE, 1 : MOVE_REFERENCE_TOOL, 2 : MOVE_REFERENCE_WORLD, 101 ~ 200 : user coordinate
+float64 speed          # jog speed [%], 0 < speed <= 100
+---
+# Result
+bool success
+---
+# Feedback
+float64[6] pos
