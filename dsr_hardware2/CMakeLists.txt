@@ -129,7 +129,13 @@ install(TARGETS dsr_hardware2
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
-
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_command_dispatch test/test_command_dispatch.cpp)
+  target_link_libraries(test_command_dispatch dsr_hardware2)
+  target_link_options(test_command_dispatch PRIVATE
+    -Wl,--export-dynamic-symbol=_read_data_rt
+    -Wl,--export-dynamic-symbol=_servoj_rt
+    -Wl,--export-dynamic-symbol=_amovej_ex)
 endif()
 
 ## EXPORTS

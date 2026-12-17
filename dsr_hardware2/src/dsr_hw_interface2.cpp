@@ -28,6 +28,7 @@
 #include <iostream>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <unistd.h>     
@@ -210,6 +211,7 @@ CallbackReturn DRHWInterface::on_init(const hardware_interface::HardwareInfo & i
     joint_position_.assign(expected_num_joints, 0);
     joint_velocities_.assign(expected_num_joints, 0);
     joint_position_command_.assign(expected_num_joints, 0);
+    pre_joint_position_command_.assign(expected_num_joints, 0);
     joint_velocities_command_.assign(expected_num_joints, 0);
 
     if(expected_num_joints != info_.joints.size()) {
@@ -484,6 +486,62 @@ CallbackReturn DRHWInterface::on_init(const hardware_interface::HardwareInfo & i
     return CallbackReturn::SUCCESS;
 }
 
+CallbackReturn DRHWInterface::on_activate(const rclcpp_lifecycle::State &)
+{
+    if (mode_ != "real") {
+        return CallbackReturn::SUCCESS;
+    }
+
+    position_seeded_ = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    double previous_stamp = 0.0;
+    while (std::chrono::steady_clock::now() < deadline) {
+        const auto data = m_Drfl.read_data_rt();
+        const double stamp = data ? data->time_stamp : 0.0;
+        std::array<double, g_k_default_num_joint> positions;
+        size_t count = 0;
+        if (std::isfinite(stamp) && stamp > 0.0) {
+            for (size_t i = 0; i < positions.size(); ++i) {
+                if (!ignored_joints_.count(i)) {
+                    positions[count++] = static_cast<float>(data->actual_joint_position[i] * (M_PI / 180.0f));
+                }
+            }
+        }
+        if (count != 0 && count == joint_position_.size() && count == joint_position_command_.size() &&
+            count == pre_joint_position_command_.size() &&
+            std::all_of(positions.begin(), positions.begin() + count, [](double p) { return std::isfinite(p); })) {
+            // A non-null SDK buffer alone does not establish that the stream is live.
+            if (previous_stamp > 0.0 && stamp > previous_stamp && std::chrono::steady_clock::now() < deadline) {
+                // Exported interfaces already point into these vectors.
+                std::copy_n(positions.begin(), count, joint_position_.begin());
+                std::copy_n(positions.begin(), count, joint_position_command_.begin());
+                std::copy_n(positions.begin(), count, pre_joint_position_command_.begin());
+                std::fill(joint_velocities_command_.begin(), joint_velocities_command_.end(), 0.0);
+                last_rt_time_stamp_ = stamp;
+                last_rt_change_ = last_tick_ = std::chrono::steady_clock::now();
+                rt_stale_count_ = 0;
+                rt_stale_reported_ = false;
+                position_seeded_ = true;
+                return CallbackReturn::SUCCESS;
+            }
+            previous_stamp = stamp;
+        } else {
+            previous_stamp = 0.0;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    RCLCPP_ERROR(rclcpp::get_logger("dsr_hw_interface2"),
+        "Hardware activation refused: no complete finite position feedback with advancing RT timestamps");
+    return CallbackReturn::FAILURE;
+}
+
+CallbackReturn DRHWInterface::on_deactivate(const rclcpp_lifecycle::State &)
+{
+    position_seeded_ = false;
+    return CallbackReturn::SUCCESS;
+}
+
 std::vector<hardware_interface::StateInterface> DRHWInterface::export_state_interfaces()
 {
   std::vector<hardware_interface::StateInterface> state_interfaces;
@@ -505,7 +563,9 @@ std::vector<hardware_interface::StateInterface> DRHWInterface::export_state_inte
 std::vector<hardware_interface::CommandInterface> DRHWInterface::export_command_interfaces()
 {
   std::vector<hardware_interface::CommandInterface> command_interfaces;
-    pre_joint_position_command_ = joint_position_command_;
+    if (mode_ == "virtual") {
+        pre_joint_position_command_ = joint_position_command_;
+    }
     for(size_t i=0; i<joint_comm_interfaces["position"].size(); i++) {
         command_interfaces.emplace_back(joint_comm_interfaces["position"][i], "position", &joint_position_command_[i]);
     }
@@ -605,6 +665,10 @@ vector<vector<float>> joint_position_commands;
 
 return_type DRHWInterface::write(const rclcpp::Time &, const rclcpp::Duration &dt)
 {
+    if (mode_ == "real" && !position_seeded_) {
+        return return_type::OK;
+    }
+
     // RCLCPP_INFO(rclcpp::get_logger("dsr_hw_interface2"), "[WRITE] dt  : %.3f", float(dt.seconds()) );
     // RCLCPP_INFO(rclcpp::get_logger("dsr_hw_interface2"), "[WRITE] joint_position_command_  : {%.3f, %.3f, %.3f, %.3f, %.3f, %.3f}"
     //         ,joint_position_command_[0]
@@ -704,6 +768,7 @@ return_type DRHWInterface::write(const rclcpp::Time &, const rclcpp::Duration &d
 
         // Select control API
         std::string cmd_type;
+        bool submitted = false;
         if (mode_ == "real")
         {
             float acc[g_k_default_num_joint] = {0,0,0,0,0,0};
@@ -718,13 +783,13 @@ return_type DRHWInterface::write(const rclcpp::Time &, const rclcpp::Duration &d
                     : real_loop_dt;
             float servo_time = static_cast<float>(loop_dt * margin);
 
-            m_Drfl.servoj_rt(pos, vel, acc, servo_time);
+            submitted = m_Drfl.servoj_rt(pos, vel, acc, servo_time);
             cmd_type = "servoj_rt";
         }
         else  // virtual
         {
             float target_vel_acc[g_k_default_num_joint] = {70,70,70,70,70,70};
-            m_Drfl.amovej(pos, target_vel_acc, target_vel_acc);
+            submitted = m_Drfl.amovej(pos, target_vel_acc, target_vel_acc);
             cmd_type = "amovej";
         }
 
@@ -745,11 +810,16 @@ return_type DRHWInterface::write(const rclcpp::Time &, const rclcpp::Duration &d
         //     cmd_type.c_str()
         // );
 
-        pre_joint_position_command_ = joint_position_command_;
+        if (submitted) {
+            pre_joint_position_command_ = joint_position_command_;
+        } else {
+            RCLCPP_ERROR_THROTTLE(
+                rclcpp::get_logger("dsr_hw_interface2"), rt_log_clock_, 1000,
+                "%s submission failed; retaining previous command reference", cmd_type.c_str());
+        }
         return return_type::OK;
     }
     idle_ = true;
-    pre_joint_position_command_ = joint_position_command_;
     return return_type::OK;
 }
 
