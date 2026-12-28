@@ -34,6 +34,7 @@
 #include <math.h>
 
 #include "dsr_hardware2/dsr_hw_interface2.h"
+#include "dsr_hardware2/position_command.hpp"
 #include "dsr_hardware2/util.hpp"
 #include "ament_index_cpp/get_package_share_directory.hpp"
 #include "../../dsr_common2/include/DRFLEx.h"
@@ -591,14 +592,6 @@ return_type DRHWInterface::read(const rclcpp::Time & /*time*/, const rclcpp::Dur
     //     ,joint_position_[4]
     //     ,joint_position_[5]);
   return return_type::OK;
-}
-
-bool positionCommandRunning(const std::vector<double>& lhs, const std::vector<double>& rhs) {
-    double var = 0;
-    for(size_t i=0; i<lhs.size(); i++) {
-        var += abs(lhs[i] - rhs[i]);
-    }
-    return var >= 0.0001;
 }
 
 vector<vector<float>> joint_position_commands;
