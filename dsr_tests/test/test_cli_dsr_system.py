@@ -27,7 +27,15 @@ from dsr_msgs2.srv import *
 import rclpy.duration
 from std_msgs.msg import Float64MultiArray, MultiArrayDimension, UInt8MultiArray
 import rclpy.type_support
+import math
 import os
+from action_msgs.msg import GoalStatus
+from builtin_interfaces.msg import Duration
+from control_msgs.action import FollowJointTrajectory
+from controller_manager_msgs.srv import SetHardwareComponentState, SwitchController
+from lifecycle_msgs.msg import State
+from rclpy.action import ActionClient
+from trajectory_msgs.msg import JointTrajectoryPoint
 
 ### !Note: Currently, real mode doesn't work. (TODO)
 MODE = 'virtual'
@@ -3061,6 +3069,82 @@ class TestDsrIOCtrlCli(unittest.TestCase):
 # 		get_current_tcp_resp = get_current_tcp_future.result()
 # 		self.assertTrue((get_current_tcp_resp.success == True) and (get_current_tcp_resp.info == ""), "tcp/get_current_tcp service is not working correctly.")
 # 		self.node.destroy_client(get_current_tcp_cli)
+
+
+""" Trajectory Controller Test Class """
+class TestDsrTrajectoryCli(unittest.TestCase):
+	@classmethod
+	def setUpClass(cls):
+		cls.node = rclpy.create_node("test_dsr_trajectory_node", namespace=NAMESPACE)
+		subprocess.run([
+				"ros2", "run", "controller_manager", "spawner", "dsr_moveit_controller",
+				"-c", "/{}/controller_manager".format(NAMESPACE)
+				], check=True, timeout=SRV_CALL_TIMEOUT)
+
+	@classmethod
+	def tearDownClass(cls):
+		cls._call(SwitchController, "controller_manager/switch_controller",
+				deactivate_controllers=["dsr_moveit_controller"], strictness=SwitchController.Request.BEST_EFFORT)
+		cls.node.destroy_node()
+
+	@classmethod
+	def _wait(cls, future, timeout):
+		rclpy.spin_until_future_complete(cls.node, future, timeout_sec=timeout)
+		return future.result() if future.done() else None
+
+	@classmethod
+	def _call(cls, srv_type, srv_name, /, **fields):
+		cli = cls.node.create_client(srv_type, srv_name)
+		cli.wait_for_service(timeout_sec=SRV_CALL_TIMEOUT)
+		resp = cls._wait(cli.call_async(srv_type.Request(**fields)), SRV_CALL_TIMEOUT)
+		cls.node.destroy_client(cli)
+		return resp
+
+	def _send_joint_1(self, distance, seconds):
+		pos = [math.radians(p) for p in self._call(GetCurrentPose, "system/get_current_pose", space_type=0).pos]
+		pos[0] += distance
+		goal = FollowJointTrajectory.Goal()
+		goal.trajectory.joint_names = ["joint_{}".format(i) for i in range(1, 7)]
+		goal.trajectory.points = [JointTrajectoryPoint(positions=pos, velocities=[0.0] * 6, time_from_start=Duration(sec=seconds))]
+		cli = ActionClient(self.node, FollowJointTrajectory, "dsr_moveit_controller/follow_joint_trajectory")
+		self.assertTrue(cli.wait_for_server(timeout_sec=SRV_CALL_TIMEOUT))
+		handle = self._wait(cli.send_goal_async(goal), SRV_CALL_TIMEOUT)
+		self.assertTrue(handle is not None and handle.accepted)
+		return handle.get_result_async()
+
+	# A move must not run on while the motors are off: the robot would catch up at once when they are back.
+	def test_move_ends_when_motors_go_off_cli(self):
+		result = self._send_joint_1(0.4, 20)
+		self._wait(result, 3.0)
+		# The emulator sometimes accepts servo_off in the middle of a move and does nothing, so ask until the motors are off.
+		off = False
+		for _ in range(5):
+			self._call(ServoOff, "system/servo_off", stop_type=ServoOff.Request.STOP_TYPE_SLOW)
+			time.sleep(0.5)
+			off = self._call(GetRobotState, "system/get_robot_state").robot_state == 3  # STATE_SAFE_OFF
+			if off:
+				break
+		ended = self._wait(result, 5.0)
+
+		# Switch everything on again before judging, for the tests after this one.
+		for _ in range(10):
+			if self._call(GetRobotState, "system/get_robot_state").robot_state in (1, 2):
+				break
+			self._call(SetRobotControl, "system/set_robot_control", robot_control=3)
+			time.sleep(1.0)
+		self._wait(result, 30.0)
+		self._call(SetHardwareComponentState, "controller_manager/set_hardware_component_state",
+				name=MODEL, target_state=State(id=State.PRIMARY_STATE_ACTIVE, label="active"))
+		self._call(SwitchController, "controller_manager/switch_controller",
+				activate_controllers=["dsr_moveit_controller"], strictness=SwitchController.Request.BEST_EFFORT)
+
+		self.assertTrue(off, "the emulator did not switch the motors off")
+		self.assertIsNotNone(ended, "the move ran on while the motors were off")
+		self.assertEqual(GoalStatus.STATUS_ABORTED, ended.status)
+
+		again = self._wait(self._send_joint_1(-0.1, 3), 10.0)
+		self.assertIsNotNone(again)
+		self.assertEqual(GoalStatus.STATUS_SUCCEEDED, again.status)
 
 
 if __name__ == '__main__':

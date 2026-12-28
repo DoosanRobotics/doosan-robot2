@@ -520,6 +520,14 @@ std::vector<hardware_interface::CommandInterface> DRHWInterface::export_command_
 }
 
 
+CallbackReturn DRHWInterface::on_activate(const rclcpp_lifecycle::State & /*previous_state*/)
+{
+    // Start from where the arm is. The commands may still hold the last one of a move that was ended by write().
+    std::copy(joint_position_.begin(), joint_position_.end(), joint_position_command_.begin());
+    pre_joint_position_command_ = joint_position_command_;
+    return CallbackReturn::SUCCESS;
+}
+
 return_type DRHWInterface::read(const rclcpp::Time & /*time*/, const rclcpp::Duration & /*period*/)
 {
     const size_t expected_num_joints = joint_position_.size();
@@ -680,6 +688,18 @@ return_type DRHWInterface::write(const rclcpp::Time &, const rclcpp::Duration &d
 
     if (positionCommandRunning(pre_joint_position_command_, joint_position_command_))
     {
+        // The controller ignores commands while the robot is stopped, but the trajectory runs on, and its next command after the
+        // motors are back on would be the whole missed distance. Deactivating ends the trajectory instead.
+        const ROBOT_STATE robot_state = m_Drfl.get_robot_state();
+        if (robot_state != STATE_STANDBY && robot_state != STATE_MOVING)
+        {
+            RCLCPP_ERROR(rclcpp::get_logger("dsr_hw_interface2"),
+                    "The robot stopped during a move (state: %s). The move is ended and '%s' is deactivated. Switch the "
+                    "motors on, then activate the hardware and the controller again.",
+                    to_str(robot_state).c_str(), info_.name.c_str());
+            return return_type::DEACTIVATE;
+        }
+
         if (idle_)
         {
             m_Drfl.set_safety_mode(SAFETY_MODE_AUTONOMOUS, SAFETY_MODE_EVENT_MOVE);

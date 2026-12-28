@@ -183,3 +183,18 @@ ros2 launch dsr_bringup2 dsr_bringup2_moveit.launch.py mode:=real model:=m1013 h
 ```bash
 ros2 launch dsr_bringup2 dsr_bringup2_moveit.launch.py mode:=virtual model:=m1013 host:=127.0.0.1
 ```
+
+#### **When the robot stops during a move**
+
+If the motors go off or the robot goes into a safety stop while a trajectory runs, the driver ends the move (the goal is aborted) and deactivates the hardware and `dsr_moveit_controller`. The services under `/system` stay available, and nothing needs to be restarted. To go on, clear the cause of the stop, then:
+
+```bash
+# 1. Switch the motors on (3: from SAFE_OFF, 2: from SAFE_STOP)
+ros2 service call /system/set_robot_control dsr_msgs2/srv/SetRobotControl "{robot_control: 3}"
+# 2. Activate the hardware (`ros2 control list_hardware_components` shows its name)
+ros2 control set_hardware_component_state m1013 active
+# 3. Activate the controller
+ros2 control switch_controllers --activate dsr_moveit_controller
+```
+
+The robot stays where it is until the next trajectory is sent. With `name:=dsr01`, the service is `/dsr01/system/set_robot_control`, and the last two commands need `-c /dsr01/controller_manager`.
