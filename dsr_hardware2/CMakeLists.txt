@@ -128,8 +128,9 @@ install(TARGETS dsr_hardware2
 )
 
 if(BUILD_TESTING)
-  find_package(ament_cmake_pytest REQUIRED)
-
+  find_package(ament_cmake_gmock REQUIRED)
+  ament_add_gmock(test_position_command test/test_position_command.cpp)
+  target_include_directories(test_position_command PRIVATE include)
 endif()
 
 ## EXPORTS
