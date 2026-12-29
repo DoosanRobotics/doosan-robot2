@@ -51,6 +51,8 @@ public:
     bool m_bCommand_;
     std::array<float, NUM_JOINT> m_fCmd_;
     CallbackReturn on_init(const hardware_interface::HardwareInfo & info) override;
+    CallbackReturn on_activate(const rclcpp_lifecycle::State &) override;
+    CallbackReturn on_deactivate(const rclcpp_lifecycle::State &) override;
     std::vector<hardware_interface::StateInterface> export_state_interfaces() override;
     std::vector<hardware_interface::CommandInterface> export_command_interfaces() override;
     return_type read(const rclcpp::Time & time, const rclcpp::Duration & period) override;
@@ -83,12 +85,15 @@ protected:
     double total_time_sec_{0.0};
     bool idle_{false};
 private:
+    friend class CommandDispatchTestPeer;
+    friend class StartupSyncTestPeer;
     std::string drcf_ip_;
     std::string drcf_rt_ip_;
     // Empty policy keeps the DRFL default scheduling for the RT threads.
     std::string rt_thread_policy_;
     std::string rt_thread_priority_;
     std::string mode_;
+    bool position_seeded_ = false;
     // Freshness tracking for the RT stream (see read()).
     double      last_rt_time_stamp_ = -1.0;
     size_t      rt_stale_count_     = 0;
